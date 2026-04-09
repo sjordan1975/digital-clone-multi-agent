@@ -19,7 +19,7 @@ import litellm
 from pydantic import BaseModel
 
 # Default model per project decision (Anthropic Claude)
-DEFAULT_MODEL = "anthropic/claude-sonnet-4-20250514"
+DEFAULT_MODEL = "claude-sonnet-4-6"
 
 # Type variable for response models
 T = TypeVar("T", bound=BaseModel)
