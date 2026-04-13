@@ -1,0 +1,122 @@
+"""LangGraph node factory functions for the Digital Clone pipeline.
+
+Each factory accepts a pre-built agent and returns a node function suitable
+for registration with StateGraph. Node functions read from DigitalCloneState
+and return a partial state dict with only the fields they update.
+
+Node flow:
+  style_node → rag_node → evaluator_node → [route] → deliver_node | fallback_node
+
+Error handling: any uncaught exception in a node sets the 'error' field in
+the returned state dict rather than crashing the graph.
+"""
+
+from typing import Callable
+
+from graph.state import DigitalCloneState
+
+
+def make_style_node(agent: object) -> Callable[[DigitalCloneState], dict]:
+    """Return a node function that injects the pre-built style profile into state.
+
+    Args:
+        agent: A ChatStyleAgent with a built ._profile attribute.
+
+    Returns:
+        A node function: state -> {'style_profile': StyleProfile}
+    """
+    def style_node(state: DigitalCloneState) -> dict:
+        try:
+            return {"style_profile": agent._profile}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    return style_node
+
+
+def make_rag_node(agent: object) -> Callable[[DigitalCloneState], dict]:
+    """Return a node function that retrieves chunks and generates a raw response.
+
+    styled_response is set equal to raw_response here. Style rewriting is not
+    implemented in this phase — the evaluator assesses how well the raw response
+    matches the learned style profile.
+
+    Args:
+        agent: A RAGAgent with a built FAISS index.
+
+    Returns:
+        A node function: state -> {'retrieved_chunks': ..., 'raw_response': ..., 'styled_response': ...}
+    """
+    def rag_node(state: DigitalCloneState) -> dict:
+        try:
+            query = state.get("query", "")
+            result = agent.query(query)
+            return {
+                "retrieved_chunks": result.retrieved_chunks,
+                "raw_response": result.response,
+                "styled_response": result.response,
+            }
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    return rag_node
+
+
+def make_evaluator_node(agent: object) -> Callable[[DigitalCloneState], dict]:
+    """Return a node function that evaluates the styled response.
+
+    Args:
+        agent: An EvaluatorAgent.
+
+    Returns:
+        A node function: state -> {'evaluation': EvaluationResult}
+    """
+    def evaluator_node(state: DigitalCloneState) -> dict:
+        try:
+            response = state.get("styled_response", "")
+            profile = state.get("style_profile")
+            chunks_and_scores = state.get("retrieved_chunks", [])
+            evaluation = agent.evaluate(response, profile, chunks_and_scores)
+            return {"evaluation": evaluation}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    return evaluator_node
+
+
+def make_fallback_node(agent: object) -> Callable[[DigitalCloneState], dict]:
+    """Return a node function that generates a FallbackResponse.
+
+    Reads final_score from state['evaluation'] and passes it to agent.handle()
+    so the fallback agent can include it in the context summary.
+
+    Args:
+        agent: A FallbackAgent.
+
+    Returns:
+        A node function: state -> {'final_response': FallbackResponse}
+    """
+    def fallback_node(state: DigitalCloneState) -> dict:
+        try:
+            query = state.get("query", "")
+            evaluation = state.get("evaluation")
+            final_score = evaluation.final_score if evaluation is not None else None
+            response = state.get("styled_response")
+            fallback = agent.handle(query, final_score=final_score, response=response)
+            return {"final_response": fallback}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    return fallback_node
+
+
+def deliver_node(state: DigitalCloneState) -> dict:
+    """Deliver path: promote styled_response to final_response.
+
+    Args:
+        state: Current pipeline state.
+
+    Returns:
+        {'final_response': state['styled_response']}
+    """
+    return {"final_response": state.get("styled_response", "")}
