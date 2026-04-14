@@ -15,7 +15,29 @@ from tests.conftest import (
     build_valid_knowledge_chunk,
     build_valid_style_profile,
 )
-from graph.workflow import build_workflow, route_after_evaluation
+import pytest
+
+from graph.workflow import build_workflow, route_after_classification, route_after_evaluation
+
+
+# ── route_after_classification ───────────────────────────────────────────────
+
+def test_route_classification_booking_returns_fallback():
+    assert route_after_classification({"query_intent": "booking"}) == "fallback"
+
+
+@pytest.mark.parametrize("intent", ["knowledge", "personal", "off_topic", "unclear"])
+def test_route_classification_non_booking_returns_rag(intent: str):
+    assert route_after_classification({"query_intent": intent}) == "rag"
+
+
+def test_route_classification_defaults_to_rag_when_missing():
+    """Safety net: no query_intent in state routes to rag, not crash."""
+    assert route_after_classification({"query": "test"}) == "rag"
+
+
+def test_route_classification_defaults_to_rag_when_none():
+    assert route_after_classification({"query_intent": None}) == "rag"
 
 
 # ── route_after_evaluation ───────────────────────────────────────────────────
@@ -40,6 +62,7 @@ def test_route_defaults_to_fallback_when_evaluation_missing():
 def test_build_workflow_returns_invocable_graph():
     graph = build_workflow(
         style_node=lambda s: {},
+        classifier_node=lambda s: {"query_intent": "knowledge"},
         rag_node=lambda s: {},
         evaluator_node=lambda s: {},
         fallback_node=lambda s: {},
@@ -73,7 +96,10 @@ def test_compiled_graph_deliver_path():
     def fallback_node(s):
         return {"final_response": "SHOULD NOT REACH"}
 
-    graph = build_workflow(style_node, rag_node, evaluator_node, fallback_node, deliver_node)
+    graph = build_workflow(
+        style_node, lambda s: {"query_intent": "knowledge"}, rag_node,
+        evaluator_node, fallback_node, deliver_node,
+    )
     result = graph.invoke({"query": "test", "query_type": "general"})
 
     assert result["final_response"] == "answer"
@@ -105,7 +131,38 @@ def test_compiled_graph_fallback_path():
     def fallback_node(s):
         return {"final_response": fb}
 
-    graph = build_workflow(style_node, rag_node, evaluator_node, fallback_node, deliver_node)
+    graph = build_workflow(
+        style_node, lambda s: {"query_intent": "knowledge"}, rag_node,
+        evaluator_node, fallback_node, deliver_node,
+    )
     result = graph.invoke({"query": "test", "query_type": "general"})
+
+    assert result["final_response"] is fb
+
+
+def test_compiled_graph_booking_short_circuits_to_fallback():
+    """Booking intent from classifier skips RAG/evaluator and goes directly to fallback."""
+    fb = build_valid_fallback_response()
+
+    def style_node(s):
+        return {}
+
+    def rag_node(s):
+        return {"final_response": "SHOULD NOT REACH VIA RAG"}
+
+    def evaluator_node(s):
+        return {"evaluation": None}
+
+    def deliver_node(s):
+        return {"final_response": "SHOULD NOT REACH"}
+
+    def fallback_node(s):
+        return {"final_response": fb}
+
+    graph = build_workflow(
+        style_node, lambda s: {"query_intent": "booking"}, rag_node,
+        evaluator_node, fallback_node, deliver_node,
+    )
+    result = graph.invoke({"query": "Can we schedule a call?", "query_type": "booking"})
 
     assert result["final_response"] is fb

@@ -7,17 +7,33 @@ Tests verify:
   - Fallback path: FallbackResponse reaches final_response when score is low
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from agents.planner_agent import PlannerAgent
+from agents.query_classifier import QueryClassification
 from models import FallbackResponse
 from tests.conftest import (
     build_valid_evaluation_result,
     build_valid_fallback_response,
     build_valid_style_profile,
 )
+
+
+@pytest.fixture(autouse=True)
+def mock_classifier():
+    """Patch the classifier LLM call for all PlannerAgent unit tests.
+
+    Unit tests use fully mocked agents and should not make real LLM calls.
+    Defaulting to 'knowledge' routes all queries through the full pipeline,
+    exercising the deliver/fallback paths controlled by the mocked evaluator.
+    """
+    with patch(
+        "agents.query_classifier.call_llm",
+        return_value=QueryClassification(intent="knowledge", reasoning="Unit test mock."),
+    ):
+        yield
 
 
 def _make_planner(

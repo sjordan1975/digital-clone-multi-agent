@@ -30,6 +30,7 @@ class TestDigitalCloneStateShape:
         expected_fields = {
             "query",
             "query_type",
+            "query_intent",
             "style_profile",
             "retrieved_chunks",
             "raw_response",
@@ -44,10 +45,10 @@ class TestDigitalCloneStateShape:
         for field in expected_fields:
             assert field in annotations, f"Missing field: {field}"
 
-    def test_state_has_exactly_ten_fields(self):
-        """State has exactly 10 fields — no undocumented additions."""
+    def test_state_has_exactly_eleven_fields(self):
+        """State has exactly 11 fields — no undocumented additions."""
         from graph.state import DigitalCloneState
-        assert len(DigitalCloneState.__annotations__) == 10
+        assert len(DigitalCloneState.__annotations__) == 11
 
 
 class TestDigitalCloneStateUsage:

@@ -19,12 +19,47 @@ from tests.conftest import (
 )
 from graph.nodes import (
     deliver_node,
+    make_classifier_node,
     make_evaluator_node,
     make_fallback_node,
     make_rag_node,
     make_style_node,
 )
+from unittest.mock import patch
+
 from models import FallbackResponse
+from agents.query_classifier import QueryClassification
+
+
+# ── make_classifier_node ─────────────────────────────────────────────────────
+
+def test_make_classifier_node_returns_callable():
+    node = make_classifier_node()
+    assert callable(node)
+
+
+def test_classifier_node_returns_query_intent():
+    mock_result = QueryClassification(intent="knowledge", reasoning="Factual question.")
+    with patch("agents.query_classifier.call_llm", return_value=mock_result):
+        node = make_classifier_node()
+        result = node({"query": "What is gradient descent?"})
+    assert result == {"query_intent": "knowledge"}
+
+
+def test_classifier_node_returns_booking_intent():
+    mock_result = QueryClassification(intent="booking", reasoning="User wants to meet.")
+    with patch("agents.query_classifier.call_llm", return_value=mock_result):
+        node = make_classifier_node()
+        result = node({"query": "Can we schedule a call?"})
+    assert result == {"query_intent": "booking"}
+
+
+def test_classifier_node_defaults_to_knowledge_on_failure():
+    """Classifier errors are non-fatal — defaults to 'knowledge' so pipeline continues."""
+    with patch("agents.query_classifier.call_llm", side_effect=RuntimeError("API down")):
+        node = make_classifier_node()
+        result = node({"query": "What is ML?"})
+    assert result == {"query_intent": "knowledge"}
 
 
 # ── make_style_node ──────────────────────────────────────────────────────────
@@ -197,7 +232,7 @@ def test_fallback_node_passes_final_score_and_response():
 
     make_fallback_node(agent)(state)
 
-    agent.handle.assert_called_once_with("help me", final_score=0.5, response="resp")
+    agent.handle.assert_called_once_with("help me", final_score=0.5, error=None, response="resp")
 
 
 def test_fallback_node_handles_missing_evaluation():
@@ -209,7 +244,7 @@ def test_fallback_node_handles_missing_evaluation():
 
     make_fallback_node(agent)(state)
 
-    agent.handle.assert_called_once_with("book a call", final_score=None, response=None)
+    agent.handle.assert_called_once_with("book a call", final_score=None, error=None, response=None)
 
 
 def test_fallback_node_sets_error_on_exception():

@@ -23,6 +23,7 @@ from agents.rag_agent import RAGAgent
 from agents.style_agent import ChatStyleAgent
 from graph.nodes import (
     deliver_node,
+    make_classifier_node,
     make_evaluator_node,
     make_fallback_node,
     make_rag_node,
@@ -82,6 +83,7 @@ class PlannerAgent:
         """Compile the LangGraph workflow with timed node wrappers."""
         return build_workflow(
             style_node=_timed_node("style", make_style_node(self.style_agent)),
+            classifier_node=_timed_node("classifier", make_classifier_node()),
             rag_node=_timed_node("rag", make_rag_node(self.rag_agent)),
             evaluator_node=_timed_node("evaluator", make_evaluator_node(self.evaluator_agent)),
             fallback_node=_timed_node("fallback", make_fallback_node(self.fallback_agent)),

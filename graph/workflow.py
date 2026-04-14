@@ -1,12 +1,14 @@
 """LangGraph workflow builder for the Digital Clone pipeline.
 
-Wires the five node functions into a compiled StateGraph with conditional
-routing after the evaluator node.
+Wires the six node functions into a compiled StateGraph with conditional
+routing after the classifier and evaluator nodes.
 
 Graph topology:
-  START → style → rag → evaluator → [route_after_evaluation]
-                                        ├── 'deliver' → deliver → END
-                                        └── 'fallback' → fallback → END
+  START → style → classifier → [route_after_classification]
+                                 ├── 'fallback' → fallback → END  (booking)
+                                 └── 'rag' → rag → evaluator → [route_after_evaluation]
+                                                                  ├── 'deliver' → deliver → END
+                                                                  └── 'fallback' → fallback → END
 """
 
 from typing import Callable
@@ -14,6 +16,28 @@ from typing import Callable
 from langgraph.graph import END, START, StateGraph
 
 from graph.state import DigitalCloneState
+
+
+def route_after_classification(state: DigitalCloneState) -> str:
+    """Routing function called after the classifier node.
+
+    Only booking intent short-circuits to fallback immediately. All other
+    intents (knowledge, personal, off_topic, unclear) proceed through the
+    full RAG + evaluation pipeline. This means personal/off-topic queries
+    still generate a response and evaluation scores for logging and
+    visualization — they just tend to score low on groundedness.
+
+    Args:
+        state: Current pipeline state containing 'query_intent'.
+
+    Returns:
+        'fallback' if intent is 'booking', 'rag' otherwise.
+        Defaults to 'rag' when query_intent is missing or None.
+    """
+    intent = state.get("query_intent") or "knowledge"
+    if intent == "booking":
+        return "fallback"
+    return "rag"
 
 
 def route_after_evaluation(state: DigitalCloneState) -> str:
@@ -37,6 +61,7 @@ def route_after_evaluation(state: DigitalCloneState) -> str:
 
 def build_workflow(
     style_node: Callable,
+    classifier_node: Callable,
     rag_node: Callable,
     evaluator_node: Callable,
     fallback_node: Callable,
@@ -45,11 +70,12 @@ def build_workflow(
     """Build and compile the Digital Clone LangGraph workflow.
 
     Args:
-        style_node:     Node that injects the style profile.
-        rag_node:       Node that retrieves chunks and generates a response.
-        evaluator_node: Node that scores and makes a deliver/fallback decision.
-        fallback_node:  Node that generates a FallbackResponse.
-        deliver_node:   Node that promotes styled_response to final_response.
+        style_node:      Node that injects the style profile.
+        classifier_node: Node that classifies query intent.
+        rag_node:        Node that retrieves chunks and generates a response.
+        evaluator_node:  Node that scores and makes a deliver/fallback decision.
+        fallback_node:   Node that generates a FallbackResponse.
+        deliver_node:    Node that promotes styled_response to final_response.
 
     Returns:
         A compiled LangGraph graph (has .invoke() method).
@@ -57,13 +83,19 @@ def build_workflow(
     graph = StateGraph(DigitalCloneState)
 
     graph.add_node("style", style_node)
+    graph.add_node("classifier", classifier_node)
     graph.add_node("rag", rag_node)
     graph.add_node("evaluator", evaluator_node)
     graph.add_node("fallback", fallback_node)
     graph.add_node("deliver", deliver_node)
 
     graph.add_edge(START, "style")
-    graph.add_edge("style", "rag")
+    graph.add_edge("style", "classifier")
+    graph.add_conditional_edges(
+        "classifier",
+        route_after_classification,
+        {"rag": "rag", "fallback": "fallback"},
+    )
     graph.add_edge("rag", "evaluator")
     graph.add_conditional_edges(
         "evaluator",

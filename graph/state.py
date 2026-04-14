@@ -7,6 +7,7 @@ total=False: all fields are optional, enabling partial state updates per node.
 
 Field lifecycle:
   - query, query_type: set by caller at graph entry
+  - query_intent: set by classifier node ('knowledge', 'booking', etc.)
   - style_profile: set by ChatStyleAgent
   - retrieved_chunks, raw_response: set by RAGAgent
   - styled_response: set by ChatStyleAgent post-processing
@@ -26,6 +27,7 @@ class DigitalCloneState(TypedDict, total=False):
 
     query: str
     query_type: str
+    query_intent: str | None
     style_profile: StyleProfile | None
     retrieved_chunks: list[KnowledgeChunk]
     raw_response: str

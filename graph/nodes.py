@@ -5,15 +5,42 @@ for registration with StateGraph. Node functions read from DigitalCloneState
 and return a partial state dict with only the fields they update.
 
 Node flow:
-  style_node → rag_node → evaluator_node → [route] → deliver_node | fallback_node
+  style_node → classifier_node → [route_after_classification]
+                                   ├── fallback_node (booking)
+                                   └── rag_node → evaluator_node → [route] → deliver_node | fallback_node
 
 Error handling: any uncaught exception in a node sets the 'error' field in
-the returned state dict rather than crashing the graph.
+the returned state dict rather than crashing the graph. The classifier_node
+is an exception — its failures are non-fatal and default to 'knowledge'.
 """
 
 from typing import Callable
 
 from graph.state import DigitalCloneState
+
+
+def make_classifier_node() -> Callable[[DigitalCloneState], dict]:
+    """Return a node function that classifies query intent using an LLM.
+
+    Imports classify_query lazily to keep top-level imports free of LLM
+    initialization side-effects. Classifier failures are non-fatal: the node
+    defaults to 'knowledge' so the full pipeline continues rather than blocking.
+
+    Returns:
+        A node function: state -> {'query_intent': str}
+    """
+    from agents.query_classifier import classify_query
+
+    def classifier_node(state: DigitalCloneState) -> dict:
+        try:
+            query = state.get("query", "")
+            classification = classify_query(query)
+            return {"query_intent": classification.intent}
+        except Exception:
+            # Non-fatal: fall through to the full RAG + evaluation pipeline.
+            return {"query_intent": "knowledge"}
+
+    return classifier_node
 
 
 def make_style_node(agent: object) -> Callable[[DigitalCloneState], dict]:

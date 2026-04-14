@@ -24,12 +24,33 @@ from agents.evaluator.groundedness_scorer import GroundednessJudgment
 from agents.fallback_agent import FallbackAgent
 from agents.fallback.summarizer import ContextSummary
 from agents.planner_agent import PlannerAgent
+from agents.query_classifier import QueryClassification
 from agents.rag.generator import RAGResponse
 from agents.rag.indexer import build_index
 from agents.rag_agent import RAGAgent
 from agents.style_agent import ChatStyleAgent
 from models import EmailMessage, FallbackResponse, KnowledgeChunk
 from tests.conftest import build_valid_knowledge_chunk
+
+
+# ── Classifier mock (autouse) ─────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def mock_query_classifier():
+    """Patch the classifier LLM call for all integration tests.
+
+    All integration tests route queries through the full RAG + evaluation
+    pipeline (intent='knowledge') so that mocked LLM outputs for RAG and
+    groundedness scoring control the deliver/fallback outcome. This keeps
+    the integration tests focused on pipeline scoring logic, not intent routing.
+    """
+    with patch(
+        "agents.query_classifier.call_llm",
+        return_value=QueryClassification(
+            intent="knowledge", reasoning="Integration test mock."
+        ),
+    ):
+        yield
 
 
 # ── Data builders ─────────────────────────────────────────────────────────────
