@@ -4,11 +4,11 @@ Wires the six node functions into a compiled StateGraph with conditional
 routing after the classifier and evaluator nodes.
 
 Graph topology:
-  START → style → classifier → [route_after_classification]
-                                 ├── 'fallback' → fallback → END  (booking)
-                                 └── 'rag' → rag → evaluator → [route_after_evaluation]
-                                                                  ├── 'deliver' → deliver → END
-                                                                  └── 'fallback' → fallback → END
+  START → classifier → [route_after_classification]
+                         ├── 'fallback' → fallback → END  (booking — skips style/RAG/eval)
+                         └── 'style' → style → rag → evaluator → [route_after_evaluation]
+                                                                    ├── 'deliver' → deliver → END
+                                                                    └── 'fallback' → fallback → END
 """
 
 from typing import Callable
@@ -31,13 +31,13 @@ def route_after_classification(state: DigitalCloneState) -> str:
         state: Current pipeline state containing 'query_intent'.
 
     Returns:
-        'fallback' if intent is 'booking', 'rag' otherwise.
-        Defaults to 'rag' when query_intent is missing or None.
+        'fallback' if intent is 'booking', 'style' otherwise.
+        Defaults to 'style' when query_intent is missing or None.
     """
     intent = state.get("query_intent") or "knowledge"
     if intent == "booking":
         return "fallback"
-    return "rag"
+    return "style"
 
 
 def route_after_evaluation(state: DigitalCloneState) -> str:
@@ -82,20 +82,20 @@ def build_workflow(
     """
     graph = StateGraph(DigitalCloneState)
 
-    graph.add_node("style", style_node)
     graph.add_node("classifier", classifier_node)
+    graph.add_node("style", style_node)
     graph.add_node("rag", rag_node)
     graph.add_node("evaluator", evaluator_node)
     graph.add_node("fallback", fallback_node)
     graph.add_node("deliver", deliver_node)
 
-    graph.add_edge(START, "style")
-    graph.add_edge("style", "classifier")
+    graph.add_edge(START, "classifier")
     graph.add_conditional_edges(
         "classifier",
         route_after_classification,
-        {"rag": "rag", "fallback": "fallback"},
+        {"style": "style", "fallback": "fallback"},
     )
+    graph.add_edge("style", "rag")
     graph.add_edge("rag", "evaluator")
     graph.add_conditional_edges(
         "evaluator",

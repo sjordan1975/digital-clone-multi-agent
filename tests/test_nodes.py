@@ -232,7 +232,7 @@ def test_fallback_node_passes_final_score_and_response():
 
     make_fallback_node(agent)(state)
 
-    agent.handle.assert_called_once_with("help me", final_score=0.5, error=None, response="resp")
+    agent.handle.assert_called_once_with("help me", final_score=0.5, error=None, response="resp", query_intent=None)
 
 
 def test_fallback_node_handles_missing_evaluation():
@@ -244,7 +244,7 @@ def test_fallback_node_handles_missing_evaluation():
 
     make_fallback_node(agent)(state)
 
-    agent.handle.assert_called_once_with("book a call", final_score=None, error=None, response=None)
+    agent.handle.assert_called_once_with("book a call", final_score=None, error=None, response=None, query_intent=None)
 
 
 def test_fallback_node_sets_error_on_exception():

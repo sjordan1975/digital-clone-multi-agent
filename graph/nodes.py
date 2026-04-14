@@ -137,11 +137,15 @@ def make_fallback_node(agent: object) -> Callable[[DigitalCloneState], dict]:
             # Propagate any pipeline error so detect_trigger can fire system_error.
             pipeline_error_msg = state.get("error")
             pipeline_error = RuntimeError(pipeline_error_msg) if pipeline_error_msg else None
+            # Pass classifier intent so detect_trigger uses state as source of
+            # truth for user_request, not phrase matching.
+            query_intent = state.get("query_intent")
             fallback = agent.handle(
                 query,
                 final_score=final_score,
                 error=pipeline_error,
                 response=response,
+                query_intent=query_intent,
             )
             return {"final_response": fallback}
         except Exception as exc:

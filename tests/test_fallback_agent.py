@@ -145,7 +145,7 @@ class TestTriggerReasonPropagation:
         from agents.fallback_agent import FallbackAgent
         with patch("agents.fallback_agent.summarize_context", return_value="Summary."):
             agent = FallbackAgent()
-            result = agent.handle("Can I schedule a call?")
+            result = agent.handle("Can I schedule a call?", query_intent="booking")
         assert result.trigger_reason == "user_request"
 
     def test_error_sets_system_error(self):

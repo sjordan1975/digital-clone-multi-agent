@@ -36,14 +36,17 @@ class FallbackAgent:
         final_score: float | None = None,
         error: Exception | None = None,
         response: str | None = None,
+        query_intent: str | None = None,
     ) -> FallbackResponse | None:
         """Evaluate trigger conditions and return a FallbackResponse if needed.
 
         Args:
-            query:       The user's query.
-            final_score: Evaluation score from EvaluatorAgent, or None.
-            error:       Any exception raised during pipeline execution, or None.
-            response:    Attempted response text, used for context summary.
+            query:        The user's query.
+            final_score:  Evaluation score from EvaluatorAgent, or None.
+            error:        Any exception raised during pipeline execution, or None.
+            response:     Attempted response text, used for context summary.
+            query_intent: Intent from the LLM classifier ('booking', 'knowledge', etc.).
+                          Passed through to detect_trigger so 'booking' fires user_request.
 
         Returns:
             FallbackResponse if a trigger condition is met, None otherwise.
@@ -53,6 +56,7 @@ class FallbackAgent:
             final_score=final_score,
             error=error,
             threshold=self.threshold,
+            query_intent=query_intent,
         )
 
         if trigger_reason is None:

@@ -6,7 +6,7 @@ Trigger contract:
   - Returns None when no condition is met
   - Priority: system_error > user_request > low_confidence > uncertainty
   - system_error:    any non-None error argument
-  - user_request:    query contains booking/scheduling phrases
+  - user_request:    query_intent == 'booking' (set by LLM classifier upstream)
   - low_confidence:  final_score is not None and final_score < threshold (default 0.75)
   - uncertainty:     query contains multiple hedging phrases (reuses confidence scorer phrases)
   - Configurable threshold
@@ -52,7 +52,7 @@ class TestNoTrigger:
         from agents.fallback.trigger import detect_trigger
         assert detect_trigger("What is TCP/IP?", final_score=0.75) is None
 
-    def test_no_score_no_error_no_trigger(self):
+    def test_no_score_no_error_no_intent_no_trigger(self):
         from agents.fallback.trigger import detect_trigger
         assert detect_trigger("Tell me about algorithms.") is None
 
@@ -86,7 +86,7 @@ class TestSystemError:
 
     def test_system_error_overrides_user_request(self):
         from agents.fallback.trigger import detect_trigger
-        result = detect_trigger("schedule a call", error=RuntimeError("fail"))
+        result = detect_trigger("query", query_intent="booking", error=RuntimeError("fail"))
         assert result == "system_error"
 
 
@@ -95,33 +95,36 @@ class TestSystemError:
 # ──────────────────────────────────────────────
 
 class TestUserRequest:
-    """Booking/scheduling phrases trigger user_request."""
+    """query_intent='booking' triggers user_request.
 
-    def test_schedule_a_call(self):
+    The LLM classifier is the single source of truth for booking intent.
+    detect_trigger does not perform phrase matching — it reads intent from state.
+    """
+
+    def test_booking_intent_triggers_user_request(self):
         from agents.fallback.trigger import detect_trigger
-        assert detect_trigger("Can I schedule a call?") == "user_request"
+        assert detect_trigger("Can I schedule a call?", query_intent="booking") == "user_request"
 
-    def test_talk_to_someone(self):
+    def test_booking_intent_with_no_score(self):
+        """Booking triggers user_request even when evaluation never ran."""
         from agents.fallback.trigger import detect_trigger
-        assert detect_trigger("I'd like to talk to someone.") == "user_request"
+        assert detect_trigger("Let's set up a meeting.", query_intent="booking") == "user_request"
 
-    def test_book_a_meeting(self):
-        from agents.fallback.trigger import detect_trigger
-        assert detect_trigger("Can we book a meeting?") == "user_request"
-
-    def test_case_insensitive(self):
-        from agents.fallback.trigger import detect_trigger
-        assert detect_trigger("SCHEDULE A CALL please") == "user_request"
-
-    def test_user_request_overrides_low_confidence(self):
+    def test_booking_intent_overrides_low_confidence(self):
         """user_request takes priority over low_confidence."""
         from agents.fallback.trigger import detect_trigger
-        result = detect_trigger("schedule a call", final_score=0.2)
+        result = detect_trigger("schedule a call", final_score=0.2, query_intent="booking")
         assert result == "user_request"
 
-    def test_unrelated_query_not_user_request(self):
+    def test_no_intent_does_not_trigger_user_request(self):
+        """Without query_intent='booking', no user_request fires — even with booking phrases."""
         from agents.fallback.trigger import detect_trigger
-        result = detect_trigger("Explain neural networks.", final_score=0.9)
+        result = detect_trigger("Can I schedule a call?", final_score=0.9)
+        assert result != "user_request"
+
+    def test_non_booking_intent_does_not_trigger_user_request(self):
+        from agents.fallback.trigger import detect_trigger
+        result = detect_trigger("What is ML?", query_intent="knowledge", final_score=0.9)
         assert result != "user_request"
 
 

@@ -237,12 +237,19 @@ class TestFallbackPath:
         assert isinstance(state["final_response"], FallbackResponse)
 
     def test_booking_query_triggers_user_request(self, pipeline):
-        """Booking phrase in query triggers user_request (higher priority than low_confidence)."""
-        rag_m, ground_m, sum_m = _fallback_mocks()
-        with rag_m, ground_m, sum_m:
+        """Booking classifier intent short-circuits to user_request fallback, skipping RAG."""
+        classifier_m = patch(
+            "agents.query_classifier.call_llm",
+            return_value=QueryClassification(intent="booking", reasoning="Scheduling request."),
+        )
+        sum_m = patch(
+            "agents.fallback.summarizer.call_llm",
+            return_value=ContextSummary(summary="User wants to schedule a call."),
+        )
+        with classifier_m, sum_m:
             state = pipeline.run(
                 "Can we schedule a call to discuss this?",
-                query_type="personal",
+                query_type="booking",
             )
         fb = state["final_response"]
         assert isinstance(fb, FallbackResponse)
