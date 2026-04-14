@@ -102,6 +102,9 @@ class PlannerAgent:
               - timing: dict with per-node and total_ms values
               - error: set if an unrecoverable exception occurred
         """
+        if not query.strip():
+            raise ValueError("Query cannot be empty or whitespace-only.")
+
         initial_state: DigitalCloneState = {
             "query": query,
             "query_type": query_type,

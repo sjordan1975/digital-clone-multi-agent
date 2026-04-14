@@ -27,6 +27,11 @@ def make_style_node(agent: object) -> Callable[[DigitalCloneState], dict]:
     """
     def style_node(state: DigitalCloneState) -> dict:
         try:
+            if agent._profile is None:
+                raise RuntimeError(
+                    "Style profile not built. Call build_profile() on the "
+                    "ChatStyleAgent before running the pipeline."
+                )
             return {"style_profile": agent._profile}
         except Exception as exc:
             return {"error": str(exc)}
@@ -102,7 +107,15 @@ def make_fallback_node(agent: object) -> Callable[[DigitalCloneState], dict]:
             evaluation = state.get("evaluation")
             final_score = evaluation.final_score if evaluation is not None else None
             response = state.get("styled_response")
-            fallback = agent.handle(query, final_score=final_score, response=response)
+            # Propagate any pipeline error so detect_trigger can fire system_error.
+            pipeline_error_msg = state.get("error")
+            pipeline_error = RuntimeError(pipeline_error_msg) if pipeline_error_msg else None
+            fallback = agent.handle(
+                query,
+                final_score=final_score,
+                error=pipeline_error,
+                response=response,
+            )
             return {"final_response": fallback}
         except Exception as exc:
             return {"error": str(exc)}
