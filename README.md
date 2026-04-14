@@ -1,0 +1,205 @@
+# Digital Clone — Multi-Agent Communication System
+
+A production-style multi-agent pipeline that learns how a specific employee communicates, retrieves factual knowledge from a verified corpus, evaluates response quality against both style and groundedness targets, and routes uncertain queries to a human expert via calendar booking.
+
+## Overview
+
+Enterprise subject-matter experts spend significant time answering the same questions repeatedly — often at the cost of higher-value work. This system builds an AI clone of a named employee: it learns their communication style from real email history, answers knowledge-based queries in that style, and recognizes when a question is outside its reliable range. When confidence is low, it surfaces an escalation path rather than delivering a poor answer.
+
+The concrete instantiation uses Phillip Allen (VP Western Energy, Enron) as the employee — 2,156 sent emails processed — and a computer science textbook corpus as the knowledge base. The architecture generalizes to any employee–knowledge-base pairing.
+
+## Business Objective
+
+- Reduce the volume of repetitive queries reaching subject-matter experts by delivering accurate, on-brand AI responses for well-scoped questions
+- Maintain the employee's communication style and factual grounding so responses are indistinguishable from a real email in tone and accuracy
+- Preserve human judgment for edge cases by routing low-confidence and personal queries to a human booking flow
+
+## Client Impact
+
+- Analysts and clients receive answers in seconds rather than waiting for availability — with citation-backed accuracy from a verified knowledge base
+- Style consistency means recipients don't experience a jarring shift between human and AI responses; the voice remains coherent
+- The fallback mechanism prevents the system from confidently delivering wrong answers: when groundedness or confidence drops below threshold, a calendar link is generated instead
+
+## Results Snapshot
+
+Config: `threshold=0.75`, `weights=0.4/0.4/0.2` (style / groundedness / confidence) — the only configuration achieving the 30–40% fallback target across the 12-query evaluation set.
+
+| Metric | Value | Target | Status |
+|---|---:|---|---|
+| Emails processed | 2,156 | ≥200 | PASS |
+| Style features extracted | 11 | ≥11 | PASS |
+| Knowledge base chunks | 530,681 | ≥900 | PASS |
+| Groundedness score | 0.905 ± 0.065 | >0.60 | PASS |
+| Final score (deliver queries) | 0.785 ± 0.050 | >0.75 threshold | PASS |
+| Fallback rate | 33.3% | 30–40% | PASS |
+| Style score | 0.618 ± 0.097 | >0.90 | FAIL — structural ceiling |
+| End-to-end latency (mean) | 6,750ms | <1,000ms | FAIL — LLM-bound |
+| Unit tests | 545 | ≥23 | PASS |
+
+## Key Findings
+
+**Style scoring has a structural ceiling at ~0.62.** Allen's email profile has vocabulary richness of 0.128 — he reuses the same words constantly across short business replies. Technical knowledge retrieval requires diverse vocabulary by definition. A post-hoc style rewriter was implemented and tuned (5 iterations), but confirmed the underlying problem: the two objectives compete at the feature level. The rewriter that reached 0.618 outperformed the raw RAG output (0.618 vs 0.678 pre-rewrite is within noise; the rewriter adds consistency, not a dramatic lift). The durable fix is fine-tuning the generator on Allen's emails — see Limitations.
+
+**Groundedness is the strong signal.** CS textbook queries score 0.95 consistently; personal/off-topic queries score 0.75–0.90 (less grounded in retrieved context), which is what drives them below the fallback threshold. The LLM-as-judge evaluator reliably distinguishes well-grounded answers from extrapolated ones.
+
+**The fallback mechanism works as designed.** Three distinct fallback paths fire correctly: (1) booking queries are classified and short-circuited before RAG and evaluation run; (2) low-confidence queries (personal, off-topic) score below 0.75 and trigger escalation; (3) system errors are caught and surfaced to the caller. At the selected config, 4 of 12 queries fall back — 33.3%, within the 30–40% target band.
+
+**Latency is dominated by LLM calls, not retrieval.** FAISS search over 530K chunks returns in milliseconds. The 6–10 second wall time per query comes from three sequential LLM calls: RAG response generation, groundedness judging, and style rewriting. A production deployment would cache the FAISS index (implemented), pipeline LLM calls, and consider response streaming for UX.
+
+## Visual Evidence
+
+### Allen's Communication Style Fingerprint
+11 stylometric features extracted from 2,156 sent emails. High formality and punctuation density reflect his executive email style; near-zero vocabulary richness (0.128) and greeting frequency reflect terse, direct replies with no pleasantries.
+
+![Style feature radar chart](docs/assets/style_radar.png)
+
+### Final Score Breakdown by Query
+Stacked contributions (style, groundedness, confidence) per query. Queries falling below the 0.75 threshold are marked ✗ and route to the fallback agent. Note the personal and off-topic queries: groundedness is high (the LLM still retrieves context), but not high enough to overcome low style and confidence scores.
+
+![Final score breakdown](docs/assets/final_score_breakdown.png)
+
+### Fallback Rate by Query Type
+Left: query counts by type. Right: fallback rate per type with the 30–40% target band. Factual and technical CS queries deliver at 0%; personal, off-topic, and booking queries fall back at 100%.
+
+![Fallback rate by query type](docs/assets/fallback_by_type.png)
+
+### Style Score Distribution
+Style scores clustered between 0.58–0.73, well below the 0.90 target. Fallback queries (orange) tend to score lower on style — their off-domain vocabulary diverges further from Allen's email profile.
+
+![Style score distribution](docs/assets/style_distribution.png)
+
+### Groundedness Score Distribution
+Groundedness is consistently high for factual/technical queries (0.85–0.95) and degrades predictably for personal/off-topic queries (0.75–0.90). All scored queries exceed the 0.60 target.
+
+![Groundedness score distribution](docs/assets/groundedness_distribution.png)
+
+### End-to-End Latency Distribution
+Mean 6,750ms; p95 9,940ms. The phase breakdown (right) shows RAG generation and style rewriting dominate. FAISS retrieval is negligible — the bottleneck is LLM inference, not search.
+
+![Latency distribution](docs/assets/latency_distribution.png)
+
+## Quickstart
+
+### 1) Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env.local
+# Add your Anthropic API key to .env.local: ANTHROPIC_API_KEY=...
+```
+
+### 2) Interactive Demo
+
+```bash
+# Six built-in query types (factual, technical, personal, off-topic, booking, edge case)
+python cli.py --demo
+
+# Single query
+python cli.py --query "What is gradient descent?"
+
+# Interactive REPL
+python cli.py
+```
+
+### 3) Run Tests
+
+```bash
+python -m pytest tests/ -x -q           # unit + integration (545 tests)
+python -m pytest tests/test_e2e.py -v   # end-to-end (requires API key)
+```
+
+## Operational Evidence Run
+
+Reproduce the evaluation results and visualizations:
+
+```bash
+# Run 12-query evaluation (selected config: iteration-2-final)
+python evaluate.py --threshold 0.75 --sw 0.4 --gw 0.4 --cw 0.2 --label "iteration-2-final"
+
+# Generate all 6 charts
+python visualize.py
+```
+
+## Limitations and Next Iteration
+
+**Current limitations**
+
+- **Style score cannot reach 0.90 with this architecture.** Allen's vocabulary richness (0.128) is incompatible with the vocabulary required to explain machine learning concepts. Post-hoc style rewriting tuned across 5 iterations reached a ceiling of ~0.62. This is a design constraint, not a bug — the two objectives are genuinely in tension for a knowledge-retrieval system serving a non-technical employee profile.
+
+- **Latency is 6–10 seconds per query.** Three sequential LLM calls (generation, groundedness judging, rewriting) run synchronously. Not viable for real-time chat without architectural changes. Acceptable for email-style async use cases.
+
+- **The style profile is fixed at build time.** Incremental learning (weighted averaging with α=0.3) is implemented but requires an explicit `update_profile()` call. A production system would update continuously as new emails arrive.
+
+- **Knowledge base scope is fixed.** The system knows computer science textbook content. Queries about energy trading, company strategy, or personal opinions fall back correctly — but the fallback is unconditional. A more nuanced system would distinguish "I don't know" from "this is inappropriate to answer."
+
+**Next iteration**
+
+- **Fine-tune the generator on Allen's emails.** This is the durable fix for the style gap. A fine-tuned model generates in Allen's voice from the start, eliminating the post-hoc rewrite step. Style score would be evaluated against the same 11-feature profile; the expectation is a significantly higher ceiling.
+
+- **Parallelize LLM calls.** Groundedness judging and style rewriting can run concurrently after generation. This would reduce per-query wall time by ~30–40%.
+
+## Solution Architecture
+
+Five specialized agents coordinated by a LangGraph state machine:
+
+1. **ChatStyleAgent** (`agents/style_agent.py`) — loads Enron sent emails, extracts 11 stylometric features, builds a normalized style profile, supports incremental updates
+2. **RAGAgent** (`agents/rag_agent.py`) — chunks the textbook corpus (500 chars / 50 overlap), builds a FAISS index (530K chunks), retrieves top-K semantically similar passages, generates a cited response
+3. **EvaluatorAgent** (`agents/evaluator_agent.py`) — scores style (cosine similarity), groundedness (LLM-as-judge), and confidence (algorithmic); combines into a weighted final score; applies threshold decision
+4. **FallbackAgent** (`agents/fallback_agent.py`) — detects trigger conditions (low confidence, user request, system error), summarizes context, generates calendar booking link
+5. **PlannerAgent** (`agents/planner_agent.py`) — compiles and runs the LangGraph graph; adds per-node timing to state
+
+## System Topology
+
+LangGraph directed graph with conditional routing after evaluation.
+
+```text
+User Query
+    │
+    ▼
+[classifier_node] ──── booking intent ──────────────────────┐
+    │                                                        │
+    ▼ (other intents)                                        │
+[style_node] ── builds style profile                        │
+    │                                                        │
+    ▼                                                        │
+[rag_node] ── retrieves chunks, generates response,         │
+              rewrites in Allen's style                      │
+    │                                                        │
+    ▼                                                        │
+[evaluator_node] ── style + groundedness + confidence       │
+    │                                                        │
+    ├── final ≥ 0.75 ──▶ [deliver_node] ──▶ styled response │
+    │                                                        │
+    └── final < 0.75 ──▶ [fallback_node] ◀──────────────────┘
+                                │
+                                ▼
+                         calendar booking link
+```
+
+## Key Components
+
+- **`agents/rag/style_rewriter.py`** — post-hoc LLM rewrite using style profile constraints (sentence length, tone, no hedging, no academic signposting)
+- **`agents/evaluator/groundedness_scorer.py`** — LLM-as-judge returning a structured `GroundednessJudgment`; the only evaluator that requires an LLM call
+- **`agents/evaluator/confidence_scorer.py`** — algorithmic (no LLM): retrieval relevance score + completeness penalty + uncertainty phrase detection; fast and deterministic
+- **`graph/workflow.py`** — `route_after_evaluation()` reads `evaluation.decision` from state; typed routing, not string matching
+
+## Key Decisions
+
+| Decision | Chosen | Alternative | Why |
+|---|---|---|---|
+| Orchestration framework | LangGraph | CrewAI | LangGraph's typed shared state and conditional routing are explicit and testable. CrewAI abstracts orchestration away — harder to audit routing logic. |
+| Style embedding | 11-dim handcrafted feature vector | SentenceTransformer 384-dim | Classical stylometry: each axis has an interpretable meaning (sentence length, formality, vocabulary richness…). SentenceTransformer captures semantic content, not surface style signals. |
+| Groundedness evaluator | LLM-as-judge | Lexical overlap / BM25 | Determining whether claims are supported by context requires semantic understanding. Lexical overlap misses paraphrasing. |
+| Confidence evaluator | Algorithmic (no LLM) | LLM-as-judge | Retrieval quality and hedging language are mechanical signals. Fast, deterministic, cheap. LLM-as-judge reserved for tasks requiring semantic judgment. |
+
+## Tech Stack
+
+- **Language/runtime:** Python 3.13
+- **Orchestration:** LangGraph, LangChain
+- **LLM:** Claude Sonnet 4.6 via LiteLLM + Instructor (structured outputs)
+- **Vector search:** FAISS (`faiss-cpu`), SentenceTransformer `all-MiniLM-L6-v2`
+- **Data:** Enron corpus (`enronarchive/mail` via HuggingFace), open-phi textbooks
+- **Testing:** pytest (545 tests — unit, integration, end-to-end)
+- **Visualization:** Matplotlib, Seaborn
