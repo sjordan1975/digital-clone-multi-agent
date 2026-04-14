@@ -67,11 +67,12 @@ def make_style_node(agent: object) -> Callable[[DigitalCloneState], dict]:
 
 
 def make_rag_node(agent: object) -> Callable[[DigitalCloneState], dict]:
-    """Return a node function that retrieves chunks and generates a raw response.
+    """Return a node function that retrieves chunks, generates a raw response,
+    and rewrites it to match the employee's communication style.
 
-    styled_response is set equal to raw_response here. Style rewriting is not
-    implemented in this phase — the evaluator assesses how well the raw response
-    matches the learned style profile.
+    The style profile is read from state (populated by style_node earlier in
+    the graph). If no profile is available the raw response is used as-is so
+    the rest of the pipeline can still run.
 
     Args:
         agent: A RAGAgent with a built FAISS index.
@@ -79,14 +80,25 @@ def make_rag_node(agent: object) -> Callable[[DigitalCloneState], dict]:
     Returns:
         A node function: state -> {'retrieved_chunks': ..., 'raw_response': ..., 'styled_response': ...}
     """
+    from agents.rag.style_rewriter import rewrite_response
+
     def rag_node(state: DigitalCloneState) -> dict:
         try:
             query = state.get("query", "")
+            profile = state.get("style_profile")
             result = agent.query(query)
+            raw_response = result.response
+
+            styled_response = (
+                rewrite_response(raw_response, profile)
+                if profile is not None
+                else raw_response
+            )
+
             return {
                 "retrieved_chunks": result.retrieved_chunks,
-                "raw_response": result.response,
-                "styled_response": result.response,
+                "raw_response": raw_response,
+                "styled_response": styled_response,
             }
         except Exception as exc:
             return {"error": str(exc)}

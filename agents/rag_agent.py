@@ -24,7 +24,7 @@ import faiss
 
 from loaders.textbook_loader import DEFAULT_CACHE_DIR, load_textbook_entries
 from agents.rag.chunker import chunk_entries
-from agents.rag.indexer import build_index
+from agents.rag.indexer import build_index, load_index, save_index
 from agents.rag.retriever import retrieve
 from agents.rag.generator import generate_response, RAGResponse
 from models import KnowledgeChunk
@@ -60,7 +60,7 @@ class RAGAgent:
 
     def __init__(
         self,
-        field: str = "computer science",
+        field: str = "computer_science",
         topics: list[str] | None = None,
         k: int = 5,
         cache_dir: Path | None = DEFAULT_CACHE_DIR,
@@ -75,11 +75,29 @@ class RAGAgent:
     def build_index(self) -> int:
         """Load textbooks, chunk them, and build the FAISS index.
 
-        This is a one-time setup step. Call before query().
+        Checks for a persisted index on disk first. Only re-embeds when the
+        textbook JSON cache is newer than the saved index (i.e. data changed)
+        or no persisted index exists yet. Saves the index after building so
+        subsequent runs load in seconds instead of re-embedding from scratch.
 
         Returns:
             Number of chunks indexed (target: 900+).
         """
+        if self.cache_dir is not None:
+            field_key = self.field.strip().lower().replace(" ", "_")
+            index_path = self.cache_dir / f"faiss_{field_key}.index"
+            chunks_path = self.cache_dir / f"faiss_{field_key}_chunks.pkl"
+            json_path = self.cache_dir / f"textbooks_{field_key}.json"
+
+            if (
+                index_path.exists()
+                and chunks_path.exists()
+                and json_path.exists()
+                and json_path.stat().st_mtime <= index_path.stat().st_mtime
+            ):
+                self._index, self._chunks = load_index(index_path, chunks_path)
+                return len(self._chunks)
+
         entries = load_textbook_entries(
             field=self.field,
             topics=self.topics,
@@ -87,6 +105,10 @@ class RAGAgent:
         )
         chunks = chunk_entries(entries)
         self._index, self._chunks = build_index(chunks)
+
+        if self.cache_dir is not None:
+            save_index(self._index, self._chunks, index_path, chunks_path)
+
         return len(self._chunks)
 
     def query(self, question: str) -> RAGQueryResult:

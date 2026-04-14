@@ -117,8 +117,25 @@ def test_rag_node_returns_response_fields():
     assert "styled_response" in result
 
 
-def test_rag_node_styled_response_matches_raw():
-    """styled_response is initially identical to raw_response (no rewrite in this phase)."""
+def test_rag_node_uses_rewriter_when_profile_present():
+    """When style_profile is in state, rewrite_response is called and its output used."""
+    agent = MagicMock()
+    agent.query.return_value = MagicMock(response="Raw answer.", retrieved_chunks=[])
+    profile = build_valid_style_profile()
+
+    node = make_rag_node(agent)
+    with patch("agents.rag.style_rewriter.call_llm") as mock_llm:
+        from agents.rag.style_rewriter import StyledResponse
+        mock_llm.return_value = StyledResponse(response="Styled answer.")
+        result = node({"query": "test", "style_profile": profile})
+
+    assert result["raw_response"] == "Raw answer."
+    assert result["styled_response"] == "Styled answer."
+    mock_llm.assert_called_once()
+
+
+def test_rag_node_falls_back_to_raw_when_no_profile():
+    """When style_profile is absent from state, styled_response equals raw_response."""
     agent = MagicMock()
     agent.query.return_value = MagicMock(response="Answer.", retrieved_chunks=[])
 

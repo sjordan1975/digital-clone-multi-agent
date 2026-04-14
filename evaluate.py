@@ -84,7 +84,7 @@ def build_pipeline(
     print(f"{len(emails):,} emails")
 
     print("  [2/4] Building knowledge base (computer science)...", end=" ", flush=True)
-    rag_agent = RAGAgent(field="computer science")
+    rag_agent = RAGAgent(field="computer_science")
     n_chunks = rag_agent.build_index()
     print(f"{n_chunks:,} chunks")
 
@@ -128,6 +128,8 @@ def run_queries(planner: PlannerAgent) -> list[dict]:
             "query_type": query_type,
             "decision": decision,
             "trigger_reason": trigger,
+            "raw_response": state.get("raw_response"),
+            "styled_response": state.get("styled_response"),
             "style_score": evaluation.style_score if evaluation else None,
             "groundedness_score": evaluation.groundedness_score if evaluation else None,
             "confidence_score": evaluation.confidence_score if evaluation else None,
