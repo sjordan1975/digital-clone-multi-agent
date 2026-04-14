@@ -146,7 +146,7 @@ python visualize.py
 
 **Next iteration**
 
-- **Fine-tune the generator on Allen's emails.** This is the durable fix for the style gap. A fine-tuned model generates in Allen's voice from the start, eliminating the post-hoc rewrite step. Style score would be evaluated against the same 11-feature profile; the expectation is a significantly higher ceiling.
+- **Fine-tune the generator on Allen's emails — with one important qualification.** Fine-tuning is the right architectural fix: the model learns to generate in Allen's voice from the first token, eliminating the competing-objectives problem entirely. Style is baked into the weights rather than bolted on after the fact. For most production deployments — where an employee answers questions about their own area of work — this is a complete solution: the fine-tuning data and the query domain overlap, so the style signal is learned in context. The qualification for this specific case: Allen's emails cover energy trading, not computer science. Fine-tuning on them trains the model to sound like Allen writing about deals and schedules. When asked about gradient descent, the model still extrapolates that style across a domain boundary — better than post-hoc rewriting, but not a clean transfer. The fully correct solution pairs fine-tuning with a small set of in-domain examples: 50–100 instances of Allen (or a proxy) answering technical questions in his voice, used as fine-tuning targets alongside his real emails. That closes both the architectural gap (competing objectives) and the domain gap (no in-domain style signal).
 
 - **Parallelize LLM calls.** Groundedness judging and style rewriting can run concurrently after generation. This would reduce per-query wall time by ~30–40%.
 
