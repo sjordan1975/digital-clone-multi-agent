@@ -38,7 +38,15 @@ Config: `threshold=0.75`, `weights=0.4/0.4/0.2` (style / groundedness / confiden
 
 ## Key Findings
 
-**Style scoring has a structural ceiling at ~0.62.** Allen's email profile has vocabulary richness of 0.128 — he reuses the same words constantly across short business replies. Technical knowledge retrieval requires diverse vocabulary by definition. A post-hoc style rewriter was implemented and tuned (5 iterations), but confirmed the underlying problem: the two objectives compete at the feature level. The rewriter that reached 0.618 outperformed the raw RAG output (0.618 vs 0.678 pre-rewrite is within noise; the rewriter adds consistency, not a dramatic lift). The durable fix is fine-tuning the generator on Allen's emails — see Limitations.
+**Adding a style rewriter made scores worse, not better — and the data explains why.** Three configurations were tested across 5 evaluation runs:
+
+| Configuration | Style | Variance | Fallback |
+|---|---|---|---|
+| Raw RAG output (no rewriter) | 0.678 | ±0.067 | 25% |
+| Rewriter + ~70-word target | 0.565 | ±0.094 | 41.7% |
+| Rewriter, no word count constraint | 0.599 | ±0.122 | 33.3% |
+
+The raw output scores highest. This is not a coincidence — Allen's vocabulary richness is 0.128, meaning he reuses the same words constantly across short replies. Technical explanations require diverse vocabulary. A post-hoc rewriter that compresses or "cleans" the response moves the feature vector *further* from Allen's profile, not closer. The raw output accidentally matches his repetitive, low-richness style better than a deliberately improved one. The higher variance in the rewriter runs (±0.094–0.122 vs ±0.067) confirms the rewriter is introducing inconsistency. This is an architectural constraint: generating a grounded factual answer and then rewriting it in a terse business-email voice are competing objectives at the feature level. The durable fix is style-aware generation from the start — see Limitations.
 
 **Groundedness is the strong signal.** CS textbook queries score 0.95 consistently; personal/off-topic queries score 0.75–0.90 (less grounded in retrieved context), which is what drives them below the fallback threshold. The LLM-as-judge evaluator reliably distinguishes well-grounded answers from extrapolated ones.
 
@@ -126,7 +134,7 @@ python visualize.py
 
 **Current limitations**
 
-- **Style score cannot reach 0.90 with this architecture.** Allen's vocabulary richness (0.128) is incompatible with the vocabulary required to explain machine learning concepts. Post-hoc style rewriting tuned across 5 iterations reached a ceiling of ~0.62. This is a design constraint, not a bug — the two objectives are genuinely in tension for a knowledge-retrieval system serving a non-technical employee profile.
+- **Post-hoc style rewriting is architecturally weaker than style-aware generation.** Five tuning iterations confirmed that adding a rewriter lowered style scores relative to raw output (0.678 → 0.565–0.599). The system generates a grounded factual answer first, then rewrites it — two steps with competing objectives. Removing the word-count constraint helped (0.565 → 0.599) but did not recover the baseline, because the vocabulary richness mismatch (Allen: 0.128, technical content: much higher) cannot be resolved by restructuring an already-generated answer. The 0.90 target assumes the generator produces responses that already sound like the employee — which requires fine-tuning, not a post-hoc pass.
 
 - **Latency is 6–10 seconds per query.** Three sequential LLM calls (generation, groundedness judging, rewriting) run synchronously. Not viable for real-time chat without architectural changes. Acceptable for email-style async use cases.
 
